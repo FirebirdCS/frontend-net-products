@@ -1,0 +1,390 @@
+@page "/productos"
+@using BlazorApp.Models
+@using BlazorApp.Services
+@inject IProductoService ProductoService
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Gestión de Productos</PageTitle>
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                    <h2 class="mb-0">Gestión de Productos</h2>
+                    <button class="btn btn-light" @onclick="ShowCreateModal">
+                        <i class="bi bi-plus-lg"></i> Nuevo Producto
+                    </button>
+                </div>
+                <div class="card-body">
+                    <!-- Search and Filter -->
+                    <div class="row mb-3">
+                        <div class="col-md-8">
+                            <div class="input-group">
+                                <span class="input-group-text">
+                                    <i class="bi bi-search"></i>
+                                </span>
+                                <input type="text" class="form-control" placeholder="Buscar productos..."
+                                    @bind="searchTerm" @bind:event="oninput" @onkeyup="FilterProductos" />
+                            </div>
+                        </div>
+                        <div class="col-md-4 text-end">
+                            <button class="btn btn-outline-primary" @onclick="LoadProductos">
+                                <i class="bi bi-arrow-clockwise"></i> Actualizar
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Loading State -->
+                    @if (isLoading)
+                    {
+                        <div class="text-center py-4">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Cargando...</span>
+                            </div>
+                            <p class="mt-2 text-muted">Cargando productos...</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <!-- Products Table -->
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Nombre</th>
+                                        <th>Precio</th>
+                                        <th>Stock</th>
+                                        <th>Categoría</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var producto in filteredProductos)
+                                    {
+                                        <tr>
+                                            <td class="text-muted small">@producto.ProductoId.Substring(0, 8)...</td>
+                                            <td><strong>@producto.Nombre</strong></td>
+                                            <td class="text-success fw-bold">$@producto.Precio.ToString("F2")</td>
+                                            <td>
+                                                <span class="badge @(producto.Stock > 0 ? "bg-success" : "bg-danger")">
+                                                    @producto.Stock
+                                                </span>
+                                            </td>
+                                            <td>@(producto.Categoria?.Nombre ?? "Sin categoría")</td>
+                                            <td>
+                                                <div class="btn-group" role="group">
+                                                    <button class="btn btn-sm btn-outline-primary" title="Editar"
+                                                        @onclick="() => ShowEditModal(producto)">
+                                                        <i class="bi bi-pencil"></i>
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-danger" title="Eliminar"
+                                                        @onclick="() => DeleteProducto(producto.ProductoId)">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @if (!filteredProductos.Any())
+                        {
+                            <div class="text-center py-4">
+                                <i class="bi bi-box display-1 text-muted"></i>
+                                <p class="lead text-muted">No se encontraron productos</p>
+                                @if (!string.IsNullOrEmpty(searchTerm))
+                                {
+                                    <p class="text-muted">Intenta con otros términos de búsqueda</p>
+                                }
+                            </div>
+                        }
+                    }
+
+                    <!-- Debug Information (Development Only) -->
+                    @if (showDebugInfo)
+                    {
+                        <div class="alert alert-info mb-3">
+                            <h6><i class="bi bi-info-circle"></i> Información de Debug</h6>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <small><strong>Total Productos:</strong> @productos.Count</small><br>
+                                    <small><strong>Filtrados:</strong> @filteredProductos.Count</small><br>
+                                    <small><strong>Búsqueda:</strong> "@searchTerm"</small>
+                                </div>
+                                <div class="col-md-6">
+                                    <small><strong>Estado:</strong> @(isLoading ? "Cargando..." : "Listo")</small><br>
+                                    <small><strong>Modal:</strong> @(showModal ? "Abierto" : "Cerrado")</small><br>
+                                    <small><strong>Editando:</strong> @(isEditing ? "Sí" : "No")</small>
+                                </div>
+                            </div>
+                            <div class="mt-2">
+                                <button class="btn btn-sm btn-outline-info me-2" @onclick="TestApiConnection">
+                                    <i class="bi bi-wifi"></i> Probar Conexión API
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleDebugInfo">
+                                    Ocultar Debug
+                                </button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-end mb-3">
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleDebugInfo">
+                                <i class="bi bi-bug"></i> Mostrar Debug
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create/Edit Modal -->
+@if (showModal)
+{
+    <div class="modal fade show" style="display: block;" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(isEditing ? "Editar" : "Crear") Producto</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="currentProducto" OnValidSubmit="SaveProducto">
+                        <DataAnnotationsValidator />
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Nombre *</label>
+                                    <InputText class="form-control" @bind-Value="currentProducto.Nombre" />
+                                    <ValidationMessage For="@(() => currentProducto.Nombre)" />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Precio *</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">$</span>
+                                        <InputNumber class="form-control" @bind-Value="currentProducto.Precio" />
+                                    </div>
+                                    <ValidationMessage For="@(() => currentProducto.Precio)" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Stock *</label>
+                                    <InputNumber class="form-control" @bind-Value="currentProducto.Stock" />
+                                    <ValidationMessage For="@(() => currentProducto.Stock)" />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Categoría ID</label>
+                                    <InputText class="form-control" @bind-Value="currentProducto.CategoriaId"
+                                        placeholder="Opcional" />
+                                    <ValidationMessage For="@(() => currentProducto.CategoriaId)" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary" disabled="@isSubmitting">
+                                @if (isSubmitting)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                                }
+                                @(isEditing ? "Actualizar" : "Crear")
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop fade show"></div>
+}
+
+@code {
+    private List<Producto> productos = new();
+    private List<Producto> filteredProductos = new();
+    private string searchTerm = "";
+    private bool isLoading = false;
+    private bool isSubmitting = false;
+    private bool showModal = false;
+    private bool isEditing = false;
+    private Producto currentProducto = new();
+    private bool showDebugInfo = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProductos();
+    }
+
+    private async Task LoadProductos()
+    {
+        isLoading = true;
+        try
+        {
+            productos = await ProductoService.GetProductosAsync();
+            FilterProductos();
+        }
+        catch (Exception ex)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", $"Error al cargar productos: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void FilterProductos()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredProductos = productos;
+        }
+        else
+        {
+            filteredProductos = productos.Where(p =>
+            p.Nombre.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+            p.ProductoId.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+            ).ToList();
+        }
+    }
+
+    private void ShowCreateModal()
+    {
+        currentProducto = new Producto();
+        isEditing = false;
+        showModal = true;
+    }
+
+    private void ShowEditModal(Producto producto)
+    {
+        currentProducto = new Producto
+        {
+            ProductoId = producto.ProductoId,
+            Nombre = producto.Nombre,
+            Precio = producto.Precio,
+            Stock = producto.Stock,
+            CategoriaId = producto.CategoriaId
+        };
+        isEditing = true;
+        showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        currentProducto = new Producto();
+        isSubmitting = false;
+    }
+
+    private async Task SaveProducto()
+    {
+        isSubmitting = true;
+        try
+        {
+            if (isEditing)
+            {
+                Console.WriteLine($"Attempting to update producto: {currentProducto.ProductoId}");
+                Console.WriteLine($"Update data: {System.Text.Json.JsonSerializer.Serialize(currentProducto)}");
+                
+                var success = await ProductoService.UpdateProductoAsync(currentProducto.ProductoId, currentProducto);
+                if (success)
+                {
+                    await JSRuntime.InvokeVoidAsync("alert", "Producto actualizado exitosamente");
+                    CloseModal();
+                    await LoadProductos();
+                }
+                else
+                {
+                    await JSRuntime.InvokeVoidAsync("alert", "Error al actualizar el producto. Verifica que el backend esté funcionando y revisa la consola del navegador para más detalles.");
+                }
+            }
+            else
+            {
+                var newProducto = await ProductoService.CreateProductoAsync(currentProducto);
+                if (newProducto != null)
+                {
+                    await JSRuntime.InvokeVoidAsync("alert", "Producto creado exitosamente");
+                    CloseModal();
+                    await LoadProductos();
+                }
+                else
+                {
+                    await JSRuntime.InvokeVoidAsync("alert", "Error al crear el producto. Verifica que el backend esté funcionando.");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Exception in SaveProducto: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            await JSRuntime.InvokeVoidAsync("alert", $"Error: {ex.Message}");
+        }
+        finally
+        {
+            isSubmitting = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DeleteProducto(string id)
+    {
+        var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "¿Estás seguro de que quieres eliminar este producto?");
+        if (confirmed)
+        {
+            try
+            {
+                var success = await ProductoService.DeleteProductoAsync(id);
+                if (success)
+                {
+                    await JSRuntime.InvokeVoidAsync("alert", "Producto eliminado exitosamente");
+                    await LoadProductos();
+                }
+                else
+                {
+                    await JSRuntime.InvokeVoidAsync("alert", "Error al eliminar el producto. Verifica que el backend esté funcionando.");
+                }
+            }
+            catch (Exception ex)
+            {
+                await JSRuntime.InvokeVoidAsync("alert", $"Error: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task TestApiConnection()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Probando conexión a la API...");
+            var productos = await ProductoService.GetProductosAsync();
+            await JSRuntime.InvokeVoidAsync("alert", $"Conexión exitosa. Se encontraron {productos.Count} productos.");
+        }
+        catch (Exception ex)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", $"Error al probar la conexión a la API: {ex.Message}");
+        }
+    }
+
+    private void ToggleDebugInfo()
+    {
+        showDebugInfo = !showDebugInfo;
+        StateHasChanged();
+    }
+}
